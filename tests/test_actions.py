@@ -38,10 +38,12 @@ class LockTest(unittest.TestCase):
 
     def test_only_a_clear_no_counts_as_unlocked(self):
         self.assertFalse(self.state("2", "no"))
-        self.assertTrue(self.state("2", "yes"))
+        self.assertFalse(self.state("2 5", "no\n\nno"))
+        self.assertTrue(self.state("2 5", "no\n\nyes"))
+        self.assertTrue(self.state("2 5", "no"))
         self.assertTrue(self.state("2", ""))
         self.assertTrue(self.state(""))
-        self.assertTrue(self.state("", code=1))
+        self.assertTrue(self.state("2", "no", code=1))
         with mock.patch.object(desktop.subprocess, "run", side_effect=FileNotFoundError):
             self.assertTrue(desktop.locked())
 

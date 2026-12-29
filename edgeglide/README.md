@@ -85,7 +85,8 @@ noctalia msg plugin viksit-garg/edgeglide:link all toggle
   `sudo rm /etc/udev/rules.d/70-edgeglide.rules /etc/modules-load.d/edgeglide.conf` and restart.
 - **Locked screen:** only volume, brightness, keyboard light, media and lock actions work. Everything
   else, including your own commands and shortcuts, waits until you unlock. The lock state comes from
-  `loginctl`; if it cannot be read, the screen counts as locked.
+  `loginctl`, which Noctalia and niri update when they lock. If it cannot be read, the screen counts
+  as locked. A different lock program on a compositor that does not report locking is not noticed.
 - **Privacy:** it never records what you type. It asks the kernel which keys are down only when a
   finger lands on an edge or slides.
 - **Removing it:** disabling the plugin stops the service, and uninstalling it while enabled removes

@@ -32,16 +32,25 @@ def environment():
 
 def _logind(*args):
     r = subprocess.run(["loginctl", *args, "--value"], capture_output=True, text=True, timeout=2, stdin=subprocess.DEVNULL)
-    return r.stdout.strip() if r.returncode == 0 else ""
+    return r.stdout.split() if r.returncode == 0 else []
+
+
+def lock_state():
+    """"locked", "unlocked" or "unknown". Noctalia and niri both tell logind when
+    they lock; one locked session of this user is enough to count."""
+    try:
+        sessions = _logind("show-user", str(os.getuid()), "-p", "Sessions")
+        hints = _logind("show-session", *sessions, "-p", "LockedHint") if sessions else []
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    if "yes" in hints:
+        return "locked"
+    return "unlocked" if hints and hints == ["no"] * len(sessions) else "unknown"
 
 
 def locked():
-    """Whether the screen is locked. Counts as locked when logind cannot say."""
-    try:
-        session = _logind("show-user", str(os.getuid()), "-p", "Display")
-        return not session or _logind("show-session", session, "-p", "LockedHint") != "no"
-    except (OSError, subprocess.SubprocessError):
-        return True
+    """Unknown counts as locked."""
+    return lock_state() != "unlocked"
 
 
 def focused_app():

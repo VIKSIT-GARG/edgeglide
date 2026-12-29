@@ -104,12 +104,19 @@ def doctor():
             raise OSError("niri is not running, so workspace and app features will not work")
         return sock
 
+    def lock():
+        state = desktop.lock_state()
+        if state == "unknown":
+            raise OSError("loginctl cannot tell, so commands and shortcuts stay off")
+        return state
+
     check("settings", lambda: config.load() and str(config.path()))
     check("touchpad", pad)
     check("virtual touchpad", virtual)
     for t in ("wpctl", "brightnessctl", "playerctl", "niri", "noctalia"):
         check(t, lambda t=t: tool(t), fatal=False)
     check("desktop", desk, fatal=False)
+    check("screen lock", lock, fatal=False)
     print(f"      service: {unit('is-active') or 'unknown'}")
     return 1 if failed else 0
 

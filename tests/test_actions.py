@@ -1,0 +1,143 @@
+import contextlib
+import io
+import unittest
+from unittest import mock
+
+from edgeglide import actions, config
+
+
+class Machine:
+    """Stands in for wpctl, brightnessctl and friends."""
+    def __init__(self):
+        self.volume, self.muted, self.light, self.light_max, self.log = 0.43, False, 35, 100, []
+
+    def __call__(self, argv):
+        self.log.append(argv)
+        if argv[:2] == ["wpctl", "get-volume"]:
+            return f"Volume: {self.volume}{' [MUTED]' if self.muted else ''}\n"
+        if argv[:2] == ["wpctl", "set-volume"]:
+            self.volume = float(argv[3])
+        if argv[:2] == ["wpctl", "set-mute"]:
+            self.muted = {"0": False, "1": True}.get(argv[3], not self.muted)
+        if argv[0] == "brightnessctl":
+            if argv[-1] == "info":
+                return f"x,backlight,{self.light},{self.light}%,{self.light_max}\n"
+            self.light = round(int(argv[-1][:-1]) * self.light_max / 100)
+        return ""
+
+    def count(self, *words):
+        return sum(all(w in a for w in words) for a in self.log)
+
+
+class ActionsTest(unittest.TestCase):
+    def setUp(self):
+        self.m, self.held, self.reports, self.inj = Machine(), set(), [], mock.Mock()
+        self.cfg = config.preset("slidesense")
+        p = mock.patch.object(actions, "run", self.m)
+        p.start(); self.addCleanup(p.stop)
+        self.r = actions.Runner(self.cfg, lambda: self.held, self.inj, lambda **kw: self.reports.append(kw))
+
+    def slide(self, zone, *offsets, half="first"):
+        self.r.handle(("begin", zone, half))
+        for o in offsets:
+            self.r.handle(("slide", o))
+        self.r.handle(("end",))
+
+    def opts(self, zone):
+        return self.cfg["edges"][zone]["first"]["slide"]
+
+    def test_volume_moves_from_the_live_level_in_steps(self):
+        self.slide("right", 0.1, 0.2)
+        self.assertAlmostEqual(self.m.volume, 0.65)
+        self.assertEqual(self.m.count("volume-osd"), 2)
+
+    def test_small_move_down_never_jumps_up(self):
+        self.slide("right", -0.001)
+        self.assertEqual(self.m.volume, 0.43)
+        self.slide("right", -0.01, -0.03, -0.06)
+        self.assertLess(self.m.volume, 0.43)
+
+    def test_limits_and_instant_turnaround(self):
+        self.slide("right", 5.0)
+        self.assertEqual(self.m.volume, 1.0)
+        self.slide("right", 5.0, 4.9)             # overshoot leaves no dead zone
+        self.assertAlmostEqual(self.m.volume, 0.9)
+        self.opts("right")["max"] = 150
+        self.slide("right", 5.0)
+        self.assertEqual(self.m.volume, 1.5)
+
+    def test_volume_above_the_limit_is_not_pulled_down_by_sliding_up(self):
+        self.m.volume = 1.3
+        self.slide("right", 0.1)
+        self.assertEqual(self.m.volume, 1.3)
+
+    def test_sliding_unmutes(self):
+        self.m.muted = True
+        self.slide("right", 0.2)
+        self.assertFalse(self.m.muted)
+
+    def test_brightness_floor(self):
+        self.slide("left", -5.0)
+        self.assertEqual(self.m.light, 2)
+
+    def test_keyboard_light_uses_its_own_levels(self):
+        self.m.light, self.m.light_max = 0, 2
+        self.opts("left").update(type="keyboard_backlight", min=0)
+        self.slide("left", 0.1, 0.3)
+        self.assertEqual(self.m.light, 1)
+        self.slide("left", 0.6)
+        self.assertEqual(self.m.light, 2)
+
+    def test_fine_control_is_slower_and_finer(self):
+        self.held = {42, 56}
+        self.m.volume = 0.40
+        self.slide("right", 0.06)
+        self.assertAlmostEqual(self.m.volume, 0.4125)
+
+    def test_osd_can_be_off(self):
+        self.cfg["feel"]["osd"] = False
+        self.slide("right", 0.3)
+        self.assertEqual(self.m.count("volume-osd"), 0)
+
+    def test_track_swipe_fires_once_and_left_is_next(self):
+        self.slide("bottom", -0.2, -0.5, -1.0)
+        self.assertEqual((self.m.count("media", "next"), self.m.count("media", "previous")), (1, 0))
+
+    def test_steps_go_both_ways(self):
+        self.opts("left").update(type="workspace", step=0.2)
+        self.slide("left", 0.6, 0.0)              # 0.45 of the pad up, then back
+        self.assertEqual((self.m.count("focus-workspace-up"), self.m.count("focus-workspace-down")), (2, 2))
+
+    def test_wheel_and_zoom(self):
+        self.opts("left").update(type="scroll")
+        self.slide("left", 0.5, 1.0)
+        self.assertEqual(sum(c.args[0] for c in self.inj.wheel.call_args_list), 0.75 * 15 * 120)
+        self.opts("left").update(type="zoom")
+        self.slide("left", 0.1)
+        self.assertEqual(self.inj.key.call_args_list, [mock.call(29, 1), mock.call(29, 0)])
+
+    def test_every_action_type_runs(self):
+        with mock.patch.object(actions, "spawn") as spawn:
+            for t in config.TAPS:
+                self.r.do(t, "ctrl+t" if t == "keys" else "x")
+            spawn.assert_called_once_with("x")
+            for s in config.SLIDES[1:]:
+                self.opts("left").update(type=s, up="ctrl+t", down="ctrl+w")
+                if s != "player_volume":          # reads a number the fake does not provide
+                    self.slide("left", 0.5)
+        self.assertEqual([r["error"] for r in self.reports if r.get("error")], [])
+
+    def test_failure_is_reported_and_survived(self):
+        with mock.patch.object(actions, "run", side_effect=actions.ActionError("no audio")), contextlib.redirect_stderr(io.StringIO()):
+            self.slide("right", 0.5)
+        self.assertEqual(self.reports, [{"error": "no audio"}])
+        self.slide("right", 0.5)
+        self.assertGreater(self.m.volume, 0.8)
+
+    def test_backlog_collapses_to_the_latest_position(self):
+        for ev in [("begin", "right", "first"), ("slide", 0.1), ("slide", 0.2), ("slide", 0.3), ("end",), ("slide", 9), None]:
+            self.r.post(ev)
+        got = []
+        while (ev := self.r._next()) is not None:
+            got.append(ev)
+        self.assertEqual(got, [("begin", "right", "first"), ("slide", 0.3), ("end",), ("slide", 9)])

@@ -1,0 +1,21 @@
+[Unit]
+Description=EdgeGlide touchpad edge controls
+PartOf=graphical-session.target
+After=graphical-session.target
+# Five failures in a minute and it stays off, leaving the touchpad untouched.
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=notify
+ExecStart=%h/.local/bin/edgeglide run
+RuntimeDirectory=edgeglide
+Restart=on-failure
+RestartSec=1
+# If it ever hangs, systemd ends it and the kernel hands the touchpad back.
+WatchdogSec=20
+# Programs started by your gestures keep running when the service stops.
+KillMode=process
+
+[Install]
+WantedBy=graphical-session.target

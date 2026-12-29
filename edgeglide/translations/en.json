@@ -199,6 +199,6 @@
   },
   "access": {
     "title": "Allow access to the touchpad",
-    "body": "Linux only lets the administrator use input devices directly. This adds one rule for your touchpad. It asks for your password in a terminal, and you only do it once:"
+    "body": "Linux only lets the administrator use input devices directly. This adds a rule for your touchpad and for creating virtual input devices. Afterwards any program you run could create a virtual keyboard or mouse, so skip this if that worries you. It runs the command below in a terminal, asks for your password, and is needed only once:"
   }
 }

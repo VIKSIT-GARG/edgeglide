@@ -13,11 +13,11 @@ brightness, media, workspaces and more, without moving the pointer.
 ## Requirements
 
 - `python3` 3.9 or newer with `python-evdev` (called `python3-evdev` on Debian, Fedora, openSUSE and Void)
-- `systemctl`, with a systemd user session
+- `systemctl` and `loginctl`, with a systemd user session
 - `wpctl` for volume and microphone, `brightnessctl` for brightness, `playerctl` for media.
   Each is only needed for its own actions.
 - Permission to use the touchpad and `/dev/uinput`. If you do not have it, the panel offers
-  a command that sets it up once with `sudo`.
+  commands that set it up once with `sudo`.
 
 Workspace and column actions, and switching off per app, need niri.
 
@@ -75,12 +75,17 @@ noctalia msg plugin viksit-garg/edgeglide:link all toggle
   `~/.config/edgeglide`. The service runs outside Noctalia so that a shell restart cannot freeze
   the pointer.
 - **Network:** none. Nothing is downloaded.
-- **Commands run:** `sh`, `systemctl`, `edgeglide`, `niri`, `wpctl`, `brightnessctl`, `playerctl`,
+- **Commands run:** `sh`, `systemctl`, `loginctl`, `edgeglide`, `niri`, `wpctl`, `brightnessctl`, `playerctl`,
   `noctalia` for on-screen displays, and any command you assign yourself.
-- **Permission:** `helper/grant-access.sh` adds a udev rule for the person logged in at the computer.
-  It covers touchpads and `/dev/uinput`, so programs you run can then create virtual input devices.
-  Keyboards are left out, so held modifiers and the typing check do nothing. Members of the `input`
-  group get those too, but every program they run can then read the keyboard.
+- **Permission:** if needed, the panel shows the exact `sudo` commands that add a udev rule for the
+  person logged in at the computer. It covers touchpads and `/dev/uinput`, so any program you run
+  can then create a virtual keyboard or mouse. Keyboards are left out, so held modifiers and the
+  typing check do nothing. Members of the `input` group get those too, but every program they run
+  can then read the keyboard. Uninstalling cannot undo the rule without your password; remove it with
+  `sudo rm /etc/udev/rules.d/70-edgeglide.rules /etc/modules-load.d/edgeglide.conf` and restart.
+- **Locked screen:** only volume, brightness, keyboard light, media and lock actions work. Everything
+  else, including your own commands and shortcuts, waits until you unlock. The lock state comes from
+  `loginctl`; if it cannot be read, the screen counts as locked.
 - **Privacy:** it never records what you type. It asks the kernel which keys are down only when a
   finger lands on an edge or slides.
 - **Removing it:** disabling the plugin stops the service, and uninstalling it while enabled removes

@@ -1,9 +1,10 @@
 import contextlib
 import io
+import subprocess
 import unittest
 from unittest import mock
 
-from edgeglide import actions, config
+from edgeglide import actions, config, desktop
 
 
 class Machine:
@@ -29,11 +30,30 @@ class Machine:
         return sum(all(w in a for w in words) for a in self.log)
 
 
+class LockTest(unittest.TestCase):
+    def state(self, *answers, code=0):
+        results = [subprocess.CompletedProcess([], code, a + "\n", "") for a in answers]
+        with mock.patch.object(desktop.subprocess, "run", side_effect=results):
+            return desktop.locked()
+
+    def test_only_a_clear_no_counts_as_unlocked(self):
+        self.assertFalse(self.state("2", "no"))
+        self.assertTrue(self.state("2", "yes"))
+        self.assertTrue(self.state("2", ""))
+        self.assertTrue(self.state(""))
+        self.assertTrue(self.state("", code=1))
+        with mock.patch.object(desktop.subprocess, "run", side_effect=FileNotFoundError):
+            self.assertTrue(desktop.locked())
+
+
 class ActionsTest(unittest.TestCase):
     def setUp(self):
         self.m, self.held, self.reports, self.inj = Machine(), set(), [], mock.Mock()
         self.cfg = config.preset("slidesense")
         p = mock.patch.object(actions, "run", self.m)
+        p.start(); self.addCleanup(p.stop)
+        self.locked = False
+        p = mock.patch.object(desktop, "locked", lambda: self.locked)
         p.start(); self.addCleanup(p.stop)
         self.r = actions.Runner(self.cfg, lambda: self.held, self.inj, lambda **kw: self.reports.append(kw))
 
@@ -45,6 +65,25 @@ class ActionsTest(unittest.TestCase):
 
     def opts(self, zone):
         return self.cfg["edges"][zone]["first"]["slide"]
+
+    def test_locked_screen_only_allows_media_keys(self):
+        self.locked = True
+        self.slide("right", 0.1, 0.2)
+        self.assertAlmostEqual(self.m.volume, 0.65)
+        self.m.log.clear()
+        tap = self.cfg["corners"]["top_right"]["double_tap"]
+        with mock.patch.object(actions, "spawn") as spawn:
+            for kind in config.TAPS:
+                tap.update(type=kind, value="x")
+                self.r.handle(("tap", "top_right", "first", "double_tap"))
+            for kind in ("mic", "workspace", "column", "scroll", "zoom", "keys", "command"):
+                self.opts("right").update(type=kind, up="x", down="x")
+                self.slide("right", 0.3, 0.6)
+        spawn.assert_not_called()
+        self.assertEqual(self.inj.mock_calls, [])
+        used = {tuple(a) for a in self.m.log if "osd" not in a[-1]}
+        allowed = {tuple(actions.TAP_COMMANDS[k]) for k in actions.WHEN_LOCKED & set(actions.TAP_COMMANDS)}
+        self.assertEqual(used, allowed)
 
     def test_volume_moves_from_the_live_level_in_steps(self):
         self.slide("right", 0.1, 0.2)

@@ -490,8 +490,21 @@ local function setupProblem()
 end
 
 -- Most people cannot use input devices directly until root allows it once.
+-- Root gets these literal commands, never a file that other programs could change.
+local ACCESS_COMMAND = table.concat({
+    "printf '%s\\n'",
+    [['SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"']],
+    [['SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="EdgeGlide virtual*", TAG+="uaccess"']],
+    [['KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"']],
+    "| sudo tee /etc/udev/rules.d/70-edgeglide.rules",
+    "&& echo uinput | sudo tee /etc/modules-load.d/edgeglide.conf",
+    "&& sudo modprobe uinput && sudo udevadm control --reload",
+    "&& sudo udevadm trigger --action=change --subsystem-match=input",
+    "&& sudo udevadm trigger --action=change --subsystem-match=misc --sysname-match=uinput",
+}, " ")
+
 local function accessNotice()
-    local command = "sudo sh '" .. (noctalia.pluginDir() or "") .. "/helper/grant-access.sh'"
+    local command = ACCESS_COMMAND
     return notice(tr("access.title"), tr("access.body") .. "\n\n" .. command, ui.row({ gap = 8 }, {
         ui.button({ key = "grant", text = tr("open_terminal"), glyph = "terminal-2", variant = "primary",
             onClick = function() noctalia.runInTerminal(command .. "; printf 'Press Enter to close. '; read -r _") end }),

@@ -33,6 +33,9 @@ TAP_COMMANDS = {
     "power_profile": ["noctalia", "msg", "power-cycle"],
     "keyboard_backlight": ["noctalia", "msg", "keyboard-backlight-toggle"],
 }
+# The only actions that work on a locked screen, as media keys usually do.
+WHEN_LOCKED = {"volume", "brightness", "keyboard_backlight", "player_volume", "seek", "track",
+               "mute", "play_pause", "next", "previous", "lock", "none"}
 TAP_OSD = {"mute": "volume-osd", "mic_mute": "mic-volume-osd"}
 
 
@@ -240,11 +243,17 @@ class Runner(threading.Thread):
             print(f"edgeglide: {err}", file=sys.stderr, flush=True)
             self.report(error=str(err))
 
+    @staticmethod
+    def _allowed(kind):
+        return kind in WHEN_LOCKED or not desktop.locked()
+
     # Slides
     def _begin(self, zone, half):
         self.where, self.last, self.slide = (zone, half), 0.0, None
         opts = engine.actions(self.cfg, zone, half)["slide"]
         kind, feel = opts["type"], self.cfg["feel"]
+        if not self._allowed(kind):
+            return None
         if level := make_level(kind, self.cfg):
             self.slide = LevelSlide(level, opts, feel)
         elif kind in ("scroll", "zoom"):
@@ -287,6 +296,8 @@ class Runner(threading.Thread):
     def _tap(self, zone, half, gesture):
         self.where = zone, half
         t = engine.actions(self.cfg, zone, half)[gesture]
+        if not self._allowed(t["type"]):
+            return None
         return self.do(t["type"], t["value"])
 
     def do(self, kind, value=""):

@@ -7,7 +7,7 @@ license = "MIT"
 icon = "hand-finger"
 description = "Control volume, brightness, media and more by sliding or tapping the edges of your touchpad."
 tags = ["hardware", "utility", "bar", "panel", "shortcut", "service"]
-dependencies = ["python3", "python-evdev", "systemctl", "wpctl", "brightnessctl", "playerctl"]
+dependencies = ["python3", "python-evdev", "systemctl", "loginctl", "sudo", "wpctl", "brightnessctl", "playerctl"]
 
 [[service]]
 id = "link"

@@ -53,6 +53,18 @@ def locked():
     return lock_state() != "unlocked"
 
 
+def ask_noctalia(command):
+    """Send a command straight to Noctalia's socket and return its answer.
+    `noctalia msg` does the same, but loading that program takes about 50 ms."""
+    path = runtime_dir() / f"noctalia-{environment().get('WAYLAND_DISPLAY', 'wayland-0')}.sock"
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(1)
+        s.connect(str(path))
+        s.sendall(command.encode())
+        s.shutdown(socket.SHUT_WR)
+        return s.makefile(errors="replace").read()
+
+
 def focused_app():
     """App id of the focused window, or "" if there is none or niri is not running."""
     path = environment().get("NIRI_SOCKET")

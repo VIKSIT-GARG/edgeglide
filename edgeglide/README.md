@@ -30,6 +30,12 @@ change what each edge and corner does:
 noctalia msg panel-toggle viksit-garg/edgeglide:panel
 ```
 
+To open it with a key in niri, add a line like this to your `binds`:
+
+```kdl
+Mod+Alt+E hotkey-overlay-title="EdgeGlide" { spawn "noctalia" "msg" "panel-toggle" "viksit-garg/edgeglide:panel"; }
+```
+
 Click an edge or corner on the touchpad map, then choose an action. Add the `bar` widget from
 the bar settings: click it to open the panel, right-click it to turn the edges on or off. Add
 the `tile` shortcut from the control center settings.

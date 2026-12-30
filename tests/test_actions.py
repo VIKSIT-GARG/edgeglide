@@ -1,6 +1,8 @@
 import contextlib
 import io
 import subprocess
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -48,11 +50,60 @@ class LockTest(unittest.TestCase):
             self.assertTrue(desktop.locked())
 
 
+class NoctaliaTest(unittest.TestCase):
+    MSG = ["noctalia", "msg", "volume-osd", "40"]
+
+    def test_speaks_to_the_socket_like_the_real_client(self):
+        with mock.patch.object(desktop.socket, "socket") as sock, mock.patch.object(desktop, "environment", lambda: {"WAYLAND_DISPLAY": "wayland-7"}):
+            s = sock.return_value.__enter__.return_value
+            s.makefile.return_value.read.return_value = "ok\n"
+            self.assertEqual(actions.run(self.MSG), "ok\n")
+        self.assertTrue(s.connect.call_args.args[0].endswith("/noctalia-wayland-7.sock"))
+        s.sendall.assert_called_once_with(b"volume-osd 40")
+        s.shutdown.assert_called_once()
+
+    def test_falls_back_only_when_nothing_was_sent(self):
+        done = subprocess.CompletedProcess([], 0, "client", "")
+        with mock.patch.object(actions.subprocess, "run", return_value=done) as client, mock.patch.object(desktop, "ask_noctalia") as ask:
+            ask.side_effect = FileNotFoundError
+            self.assertEqual(actions.run(self.MSG), "client")
+            client.reset_mock()
+            for problem in (TimeoutError(), ConnectionResetError()):
+                ask.side_effect = problem
+                self.assertRaises(actions.ActionError, actions.run, self.MSG)
+            ask.side_effect, ask.return_value = None, "error: no player\n"
+            self.assertRaisesRegex(actions.ActionError, "no player", actions.run, self.MSG)
+            client.assert_not_called()
+            ask.reset_mock()
+            actions.run(["noctalia", "msg", "notify", "two words"])     # quoting is the client's job
+            ask.assert_not_called()
+
+    def test_slow_display_never_delays_and_ends_on_the_latest(self):
+        shown, gate = [], threading.Event()
+
+        def slow(argv):
+            gate.wait(5)
+            shown.append(argv[-1])
+        with mock.patch.object(actions, "run", slow):
+            osd, start = actions.Osd(), time.monotonic()
+            for n in range(50):
+                osd.show("volume-osd", str(n))
+            self.assertLess(time.monotonic() - start, 0.5)
+            gate.set()
+            while shown[-1:] != ["49"] and time.monotonic() - start < 5:
+                time.sleep(0.005)
+        self.assertEqual(shown[-1], "49")
+        self.assertLessEqual(len(shown), 2)
+
+
 class ActionsTest(unittest.TestCase):
     def setUp(self):
         self.m, self.held, self.reports, self.inj = Machine(), set(), [], mock.Mock()
         self.cfg = config.preset("slidesense")
         p = mock.patch.object(actions, "run", self.m)
+        p.start(); self.addCleanup(p.stop)
+        self.cfg["feel"]["steps"] = 20                  # round numbers for the sums below
+        p = mock.patch.object(actions.osd, "show", lambda *a: self.m(["noctalia", "msg", *a]))
         p.start(); self.addCleanup(p.stop)
         self.locked = False
         p = mock.patch.object(desktop, "locked", lambda: self.locked)
@@ -83,7 +134,7 @@ class ActionsTest(unittest.TestCase):
                 self.slide("right", 0.3, 0.6)
         spawn.assert_not_called()
         self.assertEqual(self.inj.mock_calls, [])
-        used = {tuple(a) for a in self.m.log if "osd" not in a[-1]}
+        used = {tuple(a) for a in self.m.log if "osd" not in a[2]}
         allowed = {tuple(actions.TAP_COMMANDS[k]) for k in actions.WHEN_LOCKED & set(actions.TAP_COMMANDS)}
         self.assertEqual(used, allowed)
 

@@ -22,11 +22,11 @@ GESTURES = ("tap", "double_tap", "hold")
 
 FEEL = {
     "travel": 0.75,            # fraction of the pad that covers a full 0-100% change
-    "steps": 20,               # steps in 0-100%
+    "steps": 50,               # steps in 0-100%
     "fine_multiplier": 4,      # how much slower and finer while fine_modifier is held
     "fine_modifier": "shift+alt",
     "require_modifier": "",    # must be held before any edge responds; empty = none
-    "threshold": 0.02,         # movement (fraction of pad height) that turns a touch into a slide
+    "threshold": 0.015,        # movement (fraction of pad height) that turns a touch into a slide
     "tap_ms": 220, "double_tap_ms": 300, "hold_ms": 500,
     "palm_rejection": True,
     "ignore_while_typing": True,

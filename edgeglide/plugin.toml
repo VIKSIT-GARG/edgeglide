@@ -1,6 +1,6 @@
 id = "viksit-garg/edgeglide"
 name = "EdgeGlide"
-version = "1.0.0"
+version = "1.0.1"
 plugin_api = 60
 author = "viksit-garg"
 license = "MIT"

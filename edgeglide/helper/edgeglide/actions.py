@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import sys
 import threading
+import time
 from collections import deque
 
 from evdev import ecodes as e
@@ -45,6 +46,18 @@ class ActionError(Exception):
 
 def run(argv):
     """Run a short command and return its output."""
+    if argv[:2] == ["noctalia", "msg"] and all(re.fullmatch(r"[^\s'\"\\]+", a) for a in argv[2:]):
+        try:
+            answer = desktop.ask_noctalia(" ".join(argv[2:]))
+        except (TimeoutError, ConnectionResetError, BrokenPipeError):
+            # It may have acted already, so never send a toggle twice.
+            raise ActionError("Noctalia did not answer") from None
+        except OSError:
+            pass                       # not reachable: let the real client try, and explain
+        else:
+            if answer.startswith("error:"):
+                raise ActionError(f"{shlex.join(argv)}: {answer.strip()[:200]}")
+            return answer
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=3, env=desktop.environment(), stdin=subprocess.DEVNULL)
     except FileNotFoundError:
@@ -60,6 +73,34 @@ def spawn(command):
     """Start a user's own shell command and let it live on its own."""
     subprocess.Popen(["/bin/sh", "-c", command], env=desktop.environment(), start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+class Osd:
+    """Shows on-screen levels from a thread of its own, newest first, so that
+    a busy desktop shell never holds back the level itself."""
+    def __init__(self):
+        self.wake, self.latest, self.thread = threading.Condition(), None, None
+
+    def show(self, *command):
+        with self.wake:
+            self.latest = ["noctalia", "msg", *command]
+            if not self.thread:
+                self.thread = threading.Thread(target=self._loop, daemon=True, name="osd")
+                self.thread.start()
+            self.wake.notify()
+
+    def _loop(self):
+        while True:
+            with self.wake:
+                self.wake.wait_for(lambda: self.latest)
+                command, self.latest = self.latest, None
+            try:
+                run(command)
+            except Exception as err:   # the level itself did change
+                print(f"edgeglide: {err}", file=sys.stderr, flush=True)
+
+
+osd = Osd()
 
 
 # --- levels ----------------------------------------------------------------
@@ -84,7 +125,8 @@ class Volume:
             self.muted = False
 
     def osd(self, level):
-        run(["noctalia", "msg", self.osd_name])
+        # With the number: Noctalia may not have noticed the change yet.
+        osd.show(self.osd_name, str(round(level)))
 
 
 class Light:
@@ -101,7 +143,7 @@ class Light:
         run([*self.base, "set", f"{round(level)}%"])
 
     def osd(self, level):
-        run(["noctalia", "msg", self.osd_name, str(round(level))])
+        osd.show(self.osd_name, str(round(level)))
 
 
 class PlayerVolume:
@@ -114,7 +156,7 @@ class PlayerVolume:
         run(["playerctl", "volume", f"{level / 100:.4f}"])
 
     def osd(self, level):
-        run(["noctalia", "msg", "osd-show", "music", f"{round(level)}%"])
+        osd.show("osd-show", "music", f"{round(level)}%")
 
 
 def make_level(kind, cfg):
@@ -313,6 +355,7 @@ class Runner(threading.Thread):
         elif kind != "none":
             run(TAP_COMMANDS[kind])
             if kind in TAP_OSD and self.cfg["feel"]["osd"]:
+                time.sleep(0.05)       # let Noctalia notice the change first
                 run(["noctalia", "msg", TAP_OSD[kind]])
         return kind.replace("_", " ")
 

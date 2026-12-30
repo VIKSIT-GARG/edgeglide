@@ -107,7 +107,7 @@ class DaemonTest(unittest.TestCase):
                    mock.patch.object(daemon, "notify", self.notes.append),
                    mock.patch.multiple(devices, find_touchpad=find, make_twin=twin, Keyboards=Keyboards,
                                        touched=lambda _: self.touched, read_state=lambda _: (0, {}, set())),
-                   mock.patch.object(actions, "run", fake_run), mock.patch.object(daemon.signal, "signal"),
+                   mock.patch.object(actions, "run", fake_run), mock.patch.object(actions.osd, "show", lambda *a: fake_run(["noctalia", "msg", *a])), mock.patch.object(daemon.signal, "signal"),
                    mock.patch.object(daemon.time, "sleep"), contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO())]
         if not unix_sockets():
             patches.append(mock.patch.object(daemon, "open_socket", tcp_socket))

@@ -1,6 +1,6 @@
 import unittest
 
-from edgeglide import config
+from edgeglide import config, engine
 from edgeglide.engine import Contact, Engine
 
 ASPECT = 1.5
@@ -132,3 +132,81 @@ class EngineTest(unittest.TestCase):
     def test_reset_ends_a_slide(self):
         self.f((0, 1, 0.98, 0.5)); self.f((0, 1, 0.98, 0.4))
         self.assertEqual((self.e.reset(), self.e.reset()), ([("end",)], []))
+
+
+class StripTest(EngineTest):
+    """The button strip. Inherits the tests above: with a strip on top, every
+    other edge and corner must still behave exactly the same."""
+    def use(self, preset):
+        super().use(preset)
+        self.c["strip"]["enabled"] = True
+
+    def at(self, n, y=0.05):
+        lo, hi = engine.strip_span(self.c, ASPECT)
+        return lo + (hi - lo) * (n + 0.5) / len(self.c["strip"]["buttons"]), y
+
+    def test_slide_highlights_and_lifting_presses(self):
+        v = self.drag(self.at(0), self.at(3))
+        self.assertEqual(v, [("strip", 0), ("strip", 1), ("strip", 2), ("strip", 3), ("press", 3)])
+
+    def test_tap_presses_the_button_under_it(self):
+        self.assertEqual(self.tap(*self.at(2)), [("press", 2)])
+
+    def test_resting_shows_the_strip_first(self):
+        self.f((0, 1, *self.at(1)))
+        self.assertEqual(self.e.tick(self.e.deadline(self.c), self.c), [("strip", 1)])
+        self.assertIsNone(self.e.deadline(self.c))
+        self.assertIsNotNone(self.e.withheld)
+        self.assertEqual(self.f(), [("press", 1)])
+
+    def test_leaving_the_strip_cancels_and_returning_does_not(self):
+        x = self.at(2)[0]
+        self.f((0, 1, *self.at(1))); self.f((0, 1, x, 0.05))
+        self.assertEqual(self.f((0, 1, x, 0.5)), [("strip", -1)])
+        self.assertEqual(self.f(), [("strip_end",)])
+        self.f((0, 2, *self.at(1))); self.f((0, 2, x, 0.05)); self.f((0, 2, x, 0.5))
+        self.assertEqual(self.f((0, 2, x, 0.05)), [("strip", 2)])
+        self.assertEqual(self.f(), [("press", 2)])
+
+    def test_moving_inward_is_the_pointer(self):
+        self.assertEqual(self.drag(self.at(2), (self.at(2)[0], 0.6)), [])
+        self.assertIsNone(self.e.withheld)
+
+    def test_scroll_click_palm_and_typing_never_press(self):
+        for i, kw in enumerate(({"second": True}, {"button": True}, {"palm": True}), 1):
+            second = kw.pop("second", False)
+            self.f((0, i, *self.at(1))); self.f((0, i, *self.at(2)))
+            more = [(1, i + 50, 0.5, 0.5)] if second else []
+            self.assertEqual(self.f((0, i, *self.at(2)), *more, **kw), [("strip_end",)])
+            self.assertIsNone(self.e.withheld)
+            self.assertEqual(self.f(), [])
+        self.assertEqual(self.f((0, 9, *self.at(1)), blocked=True) + self.f(), [])
+
+    def test_a_finger_on_the_line_does_not_flicker(self):
+        a, b = self.at(1)[0], self.at(2)[0]
+        line, w = (a + b) / 2, b - a
+        self.f((0, 1, *self.at(0))); self.f((0, 1, a, 0.05))
+        out = []
+        for d in (0.05, -0.05) * 5:
+            out += self.f((0, 1, line + d * w, 0.05))
+        self.assertEqual(out, [])
+        self.assertEqual(self.f((0, 1, line + 0.2 * w, 0.05)), [("strip", 2)])
+
+    def test_covers_the_edge_it_sits_on(self):
+        self.c["edges"]["top"] = config.edge(0.1, config.bindings("seek"))
+        self.assertEqual({e[0] for e in self.drag(self.at(0), self.at(4))}, {"strip", "press"})
+        self.c["strip"]["enabled"] = False
+        self.assertIn(("begin", "top", "first"), self.drag((0.3, 0.05), (0.7, 0.05)))
+
+    def test_sideways_from_a_corner_enters_the_strip(self):
+        v = self.drag((0.98, 0.05), self.at(3))
+        self.assertEqual((v[0], v[-1]), (("strip", 4), ("press", 3)))
+
+    def test_bottom_strip(self):
+        self.c["strip"]["edge"] = "bottom"
+        self.assertEqual(self.tap(*self.at(0, 0.97)), [("press", 0)])
+        self.assertEqual(self.tap(*self.at(0, 0.03)), [])
+
+    def test_reset_closes_it(self):
+        self.f((0, 1, *self.at(1))); self.f((0, 1, *self.at(2)))
+        self.assertEqual((self.e.reset(), self.e.reset()), ([("strip_end",)], []))

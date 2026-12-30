@@ -219,6 +219,48 @@ class ActionsTest(unittest.TestCase):
                     self.slide("left", 0.5)
         self.assertEqual([r["error"] for r in self.reports if r.get("error")], [])
 
+    def strip(self, *events):
+        shown = []
+        with mock.patch.object(actions.strip_view, "show", lambda *a: shown.append(" ".join(a[3:]))), \
+             mock.patch.object(actions.time, "sleep") as sleep:
+            for ev in events:
+                self.r.handle(ev)
+        self.slept = sleep.called
+        return shown
+
+    def test_strip_shows_then_runs_what_was_pressed(self):
+        self.cfg["strip"].update(enabled=True, buttons=[config.button("overview"), config.button("next", label="Skip")])
+        self.assertEqual(self.strip(("strip", 0), ("strip", 1), ("strip", -1), ("strip", 1), ("press", 1)),
+                         ["strip-show 1", "strip-show 2", "strip-show 0", "strip-show 2", "strip-run 2"])
+        self.assertEqual((self.m.count("next"), self.m.count("toggle-overview")), (1, 0))
+        self.assertEqual(self.reports, [{"zone": "top", "half": "first", "text": "Skip", "error": ""}])
+        self.assertEqual(self.strip(("strip_end",)), ["strip-hide"])
+
+    def test_strip_is_out_of_the_way_of_a_screenshot(self):
+        self.cfg["strip"]["buttons"] = [config.button("screenshot"), config.button("command", "grim x.png")]
+        self.assertEqual(self.strip(("press", 0)), ["strip-hide"])
+        self.assertTrue(self.slept)
+        with mock.patch.object(actions, "spawn"):
+            self.assertEqual(self.strip(("press", 1)), ["strip-hide"])
+
+    def test_strip_on_a_locked_screen(self):
+        self.locked = True
+        self.cfg["strip"]["buttons"] = [config.button("command", "x"), config.button("play_pause")]
+        with mock.patch.object(actions, "spawn") as spawn:
+            self.strip(("press", 0), ("press", 1))
+        spawn.assert_not_called()
+        self.assertEqual(self.m.count("media", "toggle"), 1)
+
+    def test_a_button_that_is_gone_is_ignored(self):
+        self.assertEqual(self.strip(("press", 7)), ["strip-hide"])
+        self.assertEqual(self.m.log, [])
+
+    def test_shortcut_buttons_need_the_virtual_keyboard(self):
+        self.cfg["strip"]["buttons"][0] = config.button("keys", "ctrl+t")
+        self.assertFalse(actions.needs_injector(self.cfg))
+        self.cfg["strip"]["enabled"] = True
+        self.assertTrue(actions.needs_injector(self.cfg))
+
     def test_failure_is_reported_and_survived(self):
         with mock.patch.object(actions, "run", side_effect=actions.ActionError("no audio")), contextlib.redirect_stderr(io.StringIO()):
             self.slide("right", 0.5)

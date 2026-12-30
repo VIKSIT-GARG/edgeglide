@@ -7,6 +7,22 @@ M.INFO = "info" -- settings, profiles and service state from `edgeglide info`
 M.RESULT = "result" -- outcome of the last command: { id, ok, text }
 M.COMMAND = "command" -- requests from the panel, widget and tile
 M.OPEN = "open" -- true while the panel is showing
+M.STRIP = "strip" -- the button strip on screen: { index, done, buttons }; also its layer id
+
+-- Icons for buttons that do not name their own.
+local ICONS = { none = "ban", mute = "volume-off", mic_mute = "microphone-off", play_pause = "player-play", next = "player-track-next",
+    previous = "player-track-prev", overview = "layout-grid", launcher = "rocket", control_center = "adjustments",
+    screenshot = "screenshot", lock = "lock", dnd = "bell-off", night_light = "moon-stars", caffeine = "coffee", theme = "sun-moon",
+    power_profile = "bolt", keyboard_backlight = "keyboard", keys = "command", command = "terminal-2", niri = "app-window",
+    noctalia = "settings" }
+
+function M.buttonIcon(b)
+    return b.icon ~= "" and b.icon or ICONS[b.type] or "ban"
+end
+
+function M.buttonLabel(b)
+    return b.label ~= "" and b.label or noctalia.tr("tap." .. b.type)
+end
 
 local serial = 0
 

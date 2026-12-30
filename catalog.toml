@@ -2,13 +2,13 @@
 [[plugin]]
 id = "viksit-garg/edgeglide"
 name = "EdgeGlide"
-version = "1.0.1"
+version = "1.1.0"
 plugin_api = 60
 author = "viksit-garg"
 license = "MIT"
 icon = "hand-finger"
 description = "Control volume, brightness, media and more by sliding or tapping the edges of your touchpad."
 tags = ["hardware", "utility", "bar", "panel", "shortcut", "service"]
-updated_at = 1798602481
+updated_at = 1798614026
 added_at = 1798568669
 deprecated = false

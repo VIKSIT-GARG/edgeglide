@@ -1,5 +1,6 @@
 """Runs the Noctalia plugin under a strict simulated host (needs luajit)."""
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -46,9 +47,22 @@ class PluginTest(unittest.TestCase):
                 self.assertIn(f"{kind}.{n}", text)
                 self.assertIn(f'"{n}"', panel)
 
+    def test_every_icon_exists(self):
+        font = Path("/usr/share/noctalia/assets/fonts/tabler.json")
+        if not font.exists():
+            self.skipTest("Noctalia is not installed")
+        known = json.loads(font.read_text())
+        panel, shared = ((PLUGIN / f).read_text() for f in ("panel.luau", "lib/shared.luau"))
+        used = re.findall(r'"([^"]*)"', re.search(r"local ICONS = {(.*?)}", panel, re.S)[1])
+        own = dict(re.findall(r'(\w+) = "([^"]*)"', re.search(r"local ICONS = {(.*?)}", shared, re.S)[1]))
+        self.assertEqual(set(own), set(config.TAPS))
+        self.assertEqual([n for n in [*used, *own.values()] if n and n not in known], [])
+
     @unittest.skipUnless(shutil.which("luajit"), "luajit is not installed")
     def test_random_use_always_saves_valid_settings(self):
-        info = {"version": "x", "config": config.preset("niri"), "error": "", "profiles": ["Work", "Games"], "backlights": ["nvidia_0"],
+        start = config.preset("niri")
+        start["strip"]["enabled"] = True
+        info = {"version": "x", "config": start, "error": "", "profiles": ["Work", "Games"], "backlights": ["nvidia_0"],
                 "access": "", "keyboard": True, "active": True, "enabled": True}
         text = dict(flat(json.loads((PLUGIN / "translations/en.json").read_text())))
         with tempfile.TemporaryDirectory() as d:
@@ -58,7 +72,7 @@ class PluginTest(unittest.TestCase):
                                                capture_output=True, text=True, timeout=60)
             with ThreadPoolExecutor() as pool:
                 runs = list(pool.map(play, range(16)))
-        seen, refused = set(), 0
+        seen, refused, strips = set(), 0, set()
         for seed, r in enumerate(runs):
             self.assertEqual(r.returncode, 0, f"seed {seed}: {r.stderr}")
             for line in r.stdout.splitlines():
@@ -68,5 +82,8 @@ class PluginTest(unittest.TestCase):
                     self.assertIn("unknown key", str(err))
                     refused += 1
                     continue
+                strips.add((len(c["strip"]["buttons"]), c["strip"]["edge"]))
                 seen |= {c["edges"][z][h]["slide"]["type"] for z in config.EDGES for h in ("first", "second")}
         self.assertEqual(seen, set(config.SLIDES))
+        self.assertEqual({n for n, _ in strips}, set(range(config.BUTTONS[0], config.BUTTONS[1] + 1)))
+        self.assertEqual({edge for _, edge in strips}, set(config.STRIP_EDGES))

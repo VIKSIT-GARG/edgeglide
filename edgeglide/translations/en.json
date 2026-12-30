@@ -33,6 +33,7 @@
   },
   "tab": {
     "zone": "Edges & corners",
+    "strip": "Buttons",
     "feel": "Feel",
     "profiles": "Profiles",
     "more": "More"
@@ -200,5 +201,22 @@
   "access": {
     "title": "Allow access to the touchpad",
     "body": "Linux only lets the administrator use input devices directly. This adds a rule for your touchpad and for creating virtual input devices. Afterwards any program you run could create a virtual keyboard or mouse, so skip this if that worries you. It runs the command below in a terminal, asks for your password, and is needed only once:"
+  },
+  "strip": {
+    "title": "Button strip",
+    "note": "Slide along the edge and the buttons appear on screen. Lift your finger on one to use it, or slide off the edge to cancel. A tap works too.",
+    "covers": "The button strip is on this edge. What you set here before comes back when the strip is off.",
+    "button": "Button",
+    "left": "Move left",
+    "right": "Move right",
+    "add": "Add a button",
+    "remove": "Remove this button",
+    "action": "Action",
+    "command_note": "To open an app, enter its command, such as firefox or foot.",
+    "label": "Name",
+    "icon": "Icon",
+    "edge": "Edge",
+    "edge_note": "Replaces that edge's own actions while the strip is on",
+    "size": "Height"
   }
 }

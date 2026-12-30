@@ -38,6 +38,24 @@ class ConfigTest(unittest.TestCase):
                 config.parse(bad)
             self.assertIn(words, str(e.exception))
 
+    def test_strip(self):
+        old = config.preset("media")
+        del old["strip"]                          # settings from before there was a strip
+        c = config.parse(json.dumps(old))
+        self.assertFalse(c["strip"]["enabled"])
+        c["strip"]["buttons"] = [{"type": "mute"}, {"type": "command", "value": "foot", "label": "x" * 99}]
+        got = config.validate(c)["strip"]["buttons"]
+        self.assertEqual(got[0], {"type": "mute", "value": "", "label": "", "icon": ""})
+        self.assertEqual(len(got[1]["label"]), 24)
+        for bad, words in ((dict(edge="left"), "top or bottom"), (dict(buttons=[]), "2 to 8"), (dict(buttons={}), "2 to 8"),
+                           (dict(buttons=[{}] * 9), "2 to 8"), (dict(buttons=[{}, 3]), "must be an object"),
+                           (dict(buttons=[{}, {"type": "fly"}]), "button 2: unknown tap action"),
+                           (dict(buttons=[{}, {"icon": "../x"}]), "button 2: unknown icon"),
+                           (dict(buttons=[{"type": "keys", "value": "banana"}, {}]), "button 1: unknown key")):
+            with self.assertRaises(ValueError) as e:
+                config.validate({"strip": bad})
+            self.assertIn(words, str(e.exception))
+
     def test_profile_names_cannot_leave_the_folder(self):
         for bad in ("", "../x", "a/b", ".hidden", "-x", "x" * 41):
             with self.assertRaises(ValueError):

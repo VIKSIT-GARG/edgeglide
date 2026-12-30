@@ -180,7 +180,7 @@ class Daemon:
     def _wanted(self):
         """With nothing to do, stay out of the touchpad's way entirely."""
         c = self.cfg
-        return c["enabled"] and (any(c["edges"][n]["enabled"] for n in config.EDGES) or any(c["corners"][n]["enabled"] for n in config.CORNERS))
+        return c["enabled"] and (c["strip"]["enabled"] or any(c["edges"][n]["enabled"] for n in config.EDGES) or any(c["corners"][n]["enabled"] for n in config.CORNERS))
 
     def _waiting(self, message, delay):
         if self.status.data["message"] != message:

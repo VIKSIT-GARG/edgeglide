@@ -19,12 +19,19 @@ local PACKAGES = {
     { "zypper", "sudo zypper install python3-evdev" },
     { "xbps-install", "sudo xbps-install python3-evdev" },
 }
-local TABS = { "zone", "feel", "profiles", "more" }
+-- Offered for buttons; "" means the icon of the action.
+local ICONS = { "", "app-window", "world", "brand-chrome", "terminal-2", "code", "brand-vscode", "folder", "file-text", "notes",
+    "notebook", "mail", "calendar", "calculator", "message", "brand-whatsapp", "brand-discord", "brand-github", "brand-spotify",
+    "brand-youtube", "music", "video", "photo", "camera", "color-picker", "device-gamepad-2", "robot", "search", "home", "star",
+    "heart", "settings", "clipboard", "download", "wifi", "bluetooth", "bulb", "power" }
+local MIN_BUTTONS, MAX_BUTTONS = 2, 8
+local TABS = { "zone", "strip", "feel", "profiles", "more" }
 
 local info = noctalia.state.get(S.INFO) or {}
 local status = noctalia.state.get(S.STATUS) or {}
 local cfg = info.config
 local tab, zone, half = "zone", "right", "first"
+local picked = 1 -- the strip button being edited
 local typed = {} -- text the user has entered but not saved yet
 local seed = 0 -- changes when settings are replaced, so text fields refill
 local undo = nil
@@ -168,6 +175,10 @@ local function bindings(z, h)
     return cfg.corners[z]
 end
 
+local function isStrip(z)
+    return cfg.strip.enabled and cfg.strip.edge == z
+end
+
 local function summary(z, h)
     local b = bindings(z, h)
     if b.slide and b.slide.type ~= "none" then return tr("slide." .. b.slide.type) end
@@ -187,29 +198,31 @@ local function zoneName(z, h)
 end
 
 local function cell(z, h, width, height)
-    local group = cfg.edges[z] or cfg.corners[z]
-    local on = group.enabled and cfg.enabled
-    local selected = tab == "zone" and zone == z and half == h
+    local strip = isStrip(z)
+    local shown = strip or (cfg.edges[z] or cfg.corners[z]).enabled
+    local what = strip and tr("tab.strip") or shown and summary(z, h)
+    local on = shown and cfg.enabled
+    local selected = strip and tab == "strip" or not strip and tab == "zone" and zone == z and half == h
     local lit = flash.zone == z and flash.half == h
     local fill = lit and "primary" or on and "primary/0.22" or "on_surface/0.08"
     return ui.column({
         key = "cell-" .. z .. h, width = width, height = height, flexGrow = (not width or not height) and 1 or 0,
         align = "center", justify = "center", radius = 6, clip = true, fill = fill,
         border = selected and "primary" or "outline_variant/0.4", borderWidth = selected and 2 or 1,
-        tooltip = zoneName(z, h) .. ": " .. (group.enabled and summary(z, h) or tr("off")),
+        tooltip = zoneName(z, h) .. ": " .. (what or tr("off")),
         onClick = function()
-            tab, zone, half = "zone", z, h
+            tab, zone, half = strip and "strip" or "zone", z, h
             render()
         end,
     }, {
-        text(group.enabled and summary(z, h) or "", { fontSize = 9, maxLines = 2, textAlign = "center",
+        text(what or "", { fontSize = 9, maxLines = 2, textAlign = "center",
             maxWidth = (width or 80) - 6, color = lit and "on_primary" or "on_surface" }),
     })
 end
 
 local function edgeCells(z, vertical, thick)
     local parts = { "first" }
-    if cfg.edges[z].split then parts[2] = "second" end
+    if cfg.edges[z].split and not isStrip(z) then parts[2] = "second" end
     local cells = {}
     for i, h in ipairs(parts) do
         cells[i] = vertical and cell(z, h, thick, nil) or cell(z, h, nil, thick)
@@ -237,27 +250,29 @@ end
 
 -- Options for one edge or corner -------------------------------------------
 
-local function tapRows(b, out)
-    for _, g in ipairs({ "tap", "double_tap", "hold" }) do
-        local t = b[g]
-        table.insert(out, choice(tr("gesture." .. g), TAPS, t.type, function(v) return tr("tap." .. v) end, function(v)
-            if t.type ~= v then t.value = "" end
-            t.type = v
-            seed = seed + 1
-        end))
-        if TYPED[t.type] then
-            table.insert(out, field(g, tr("typed." .. t.type), t, "value", tr("example." .. t.type)))
-        end
-        if t.type ~= "none" and (not TYPED[t.type] or t.value ~= "") then
-            table.insert(out, ui.row({ key = "try-" .. g, justify = "end" }, {
-                ui.button({ key = "try-button-" .. g, text = tr("try"), glyph = "player-play", controlSize = "sm", variant = "ghost",
-                    onClick = function()
-                        message = nil
-                        S.send("do", { t.type, t.value })
-                    end }),
-            }))
-        end
+-- One action to choose, with its text if it needs any, and a way to try it.
+local function actionRows(id, label, t, out)
+    table.insert(out, choice(label, TAPS, t.type, function(v) return tr("tap." .. v) end, function(v)
+        if t.type ~= v then t.value = "" end
+        t.type = v
+        seed = seed + 1
+    end))
+    if TYPED[t.type] then
+        table.insert(out, field(id, tr("typed." .. t.type), t, "value", tr("example." .. t.type)))
     end
+    if t.type ~= "none" and (not TYPED[t.type] or t.value ~= "") then
+        table.insert(out, ui.row({ key = "try-" .. id, justify = "end" }, {
+            ui.button({ key = "try-button-" .. id, text = tr("try"), glyph = "player-play", controlSize = "sm", variant = "ghost",
+                onClick = function()
+                    message = nil
+                    S.send("do", { t.type, t.value })
+                end }),
+        }))
+    end
+end
+
+local function tapRows(b, out)
+    for _, g in ipairs({ "tap", "double_tap", "hold" }) do actionRows(g, tr("gesture." .. g), b[g], out) end
 end
 
 local function slideRows(s, out)
@@ -286,6 +301,9 @@ local function slideRows(s, out)
 end
 
 local function zoneTab()
+    if isStrip(zone) then
+        return { text(tr("zone." .. zone), { fontSize = 16, fontWeight = "bold" }), hint(tr("strip.covers")) }
+    end
     local e = cfg.edges[zone]
     if not (e and e.split) then half = "first" end
     local group = e or cfg.corners[zone]
@@ -323,6 +341,99 @@ local function zoneTab()
         table.insert(out, slider(tr("corner_size"), cfg.corners, "size", 5, 35, 1, 100, "%", tr("corner_size_note")))
     end
     tapRows(bindings(zone, half), out)
+    return out
+end
+
+-- The button strip ---------------------------------------------------------
+
+local function stripTab()
+    local s = cfg.strip
+    local list = s.buttons
+    local out = {
+        ui.row({ gap = 8, align = "center" }, {
+            text(tr("strip.title"), { fontSize = 16, fontWeight = "bold", flexGrow = 1 }),
+            ui.toggle({ key = "strip-on", checked = s.enabled, onChange = function(v)
+                s.enabled = v == "true"
+                save()
+            end }),
+        }),
+        hint(tr("strip.note")),
+    }
+    if not s.enabled then return out end
+    picked = math.max(1, math.min(picked, #list))
+    local b = list[picked]
+
+    -- Buttons moved, so text fields must follow them.
+    local function rearranged(now)
+        picked, typed, seed = now, {}, seed + 1
+        save()
+    end
+    local function move(by)
+        table.insert(list, picked + by, table.remove(list, picked))
+        rearranged(picked + by)
+    end
+
+    local cells = {}
+    for i, x in ipairs(list) do
+        local here = i == picked
+        cells[i] = ui.column({ key = "strip-" .. i, flexGrow = 1, height = 52, gap = 3, padding = 3, radius = 8, clip = true,
+            align = "center", justify = "center", fill = here and "primary" or "on_surface/0.08", tooltip = S.buttonLabel(x),
+            onClick = function()
+                picked = i
+                render()
+            end }, {
+            ui.glyph({ name = S.buttonIcon(x), size = 17, color = here and "on_primary" or "on_surface" }),
+            text(S.buttonLabel(x), { fontSize = 9, maxLines = 1, maxWidth = math.floor(430 / #list) - 8, textAlign = "center",
+                color = here and "on_primary" or "on_surface" }),
+        })
+    end
+    table.insert(out, ui.row({ key = "strip-buttons", gap = 4, padding = 5, radius = 12, fill = "surface_container",
+        border = "outline_variant", borderWidth = 1 }, cells))
+
+    local function tool(name, glyph, enabled, onClick)
+        return ui.button({ key = "strip-" .. name, glyph = glyph, controlSize = "sm", variant = "ghost", enabled = enabled,
+            tooltip = tr("strip." .. name), onClick = onClick })
+    end
+    table.insert(out, ui.row({ key = "strip-tools", gap = 6, align = "center" }, {
+        text(string.format("%s %d", tr("strip.button"), picked), { fontWeight = "bold", flexGrow = 1 }),
+        tool("left", "chevron-left", picked > 1, function() move(-1) end),
+        tool("right", "chevron-right", picked < #list, function() move(1) end),
+        tool("add", "plus", #list < MAX_BUTTONS, function()
+            table.insert(list, picked + 1, { type = "launcher", value = "", label = "", icon = "" })
+            rearranged(picked + 1)
+        end),
+        tool("remove", "trash", #list > MIN_BUTTONS, function()
+            table.remove(list, picked)
+            rearranged(math.min(picked, #list))
+        end),
+    }))
+
+    local id = "strip" .. picked
+    actionRows(id, tr("strip.action"), b, out)
+    if b.type == "command" then table.insert(out, hint(tr("strip.command_note"))) end
+    table.insert(out, field(id .. "label", tr("strip.label"), b, "label", tr("tap." .. b.type)))
+
+    table.insert(out, text(tr("strip.icon")))
+    local rows, icons = {}, {}
+    for i, name in ipairs(ICONS) do
+        local chosen = b.icon == name
+        table.insert(icons, ui.button({ key = "icon-" .. i, glyph = S.buttonIcon({ type = b.type, icon = name }), controlSize = "sm",
+            variant = chosen and "primary" or "ghost", tooltip = name == "" and tr("automatic") or name,
+            onClick = function()
+                b.icon = name
+                save()
+            end }))
+        if #icons == 13 or i == #ICONS then
+            table.insert(rows, ui.row({ key = "icons-" .. i, gap = 2 }, icons))
+            icons = {}
+        end
+    end
+    table.insert(out, ui.column({ key = "icons", gap = 2 }, rows))
+
+    table.insert(out, ui.separator({}))
+    table.insert(out, choice(tr("strip.edge"), { "top", "bottom" }, s.edge, function(v) return tr("zone." .. v) end,
+        function(v) s.edge = v end, tr("strip.edge_note")))
+    table.insert(out, slider(tr("strip.size"), s, "size", 3, 35, 1, 100, "%", tr("edge_size_note")))
     return out
 end
 
@@ -564,7 +675,7 @@ render = function()
     elseif not cfg then
         body = notice(tr("loading"), "")
     else
-        local content = tab == "zone" and zoneTab() or tab == "feel" and feelTab() or tab == "profiles" and profilesTab() or moreTab()
+        local content = tab == "zone" and zoneTab() or tab == "strip" and stripTab() or tab == "feel" and feelTab() or tab == "profiles" and profilesTab() or moreTab()
         local options = {}
         for i, t in ipairs(TABS) do options[i] = { label = tr("tab." .. t), value = t } end
         body = ui.row({ flexGrow = 1, gap = 18 }, {

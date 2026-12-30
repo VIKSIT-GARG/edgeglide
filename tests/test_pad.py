@@ -140,6 +140,7 @@ class PadTest(unittest.TestCase):
                 c["corners"][z] = config.corner(double_tap=config.tap("mute"), hold=config.tap("lock"))
             if rnd.random() < 0.5:
                 c["edges"]["top"] = config.edge(0.1, config.bindings("seek", tap=config.tap("next")))
+            c["strip"].update(enabled=rnd.random() < 0.5, edge=rnd.choice(config.STRIP_EDGES))
             fingers, button = {}, False
             spot = lambda: (rnd.choice((rnd.randint(0, W), 5, W - 5)), rnd.choice((rnd.randint(0, H), 5, H - 5)))
             for _ in range(400):
@@ -171,8 +172,11 @@ class PadTest(unittest.TestCase):
             if button:
                 self.send((e.EV_KEY, e.BTN_LEFT, 0))
             self.assertEqual((self.k.slots, self.k.keys), ({}, set()))
-            depth = 0
+            depth, strip = 0, False
             for ev in self.events:                                   # slides are always paired
                 depth += {"begin": 1, "end": -1}.get(ev[0], 0)
                 self.assertIn(depth, (0, 1))
                 self.assertFalse(ev[0] == "slide" and not depth)
+                strip = ev[0] == "strip" or strip and ev[0] not in ("press", "strip_end")
+                self.assertFalse(strip and ev[0] in ("begin", "tap", "replay"), "left the strip open")
+            self.assertFalse(strip, "left the strip open")

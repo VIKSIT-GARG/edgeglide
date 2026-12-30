@@ -9,20 +9,29 @@ zone is *withheld* from the pointer until its first movement shows what it is.
   ("end",)                       the slide finished
   ("tap", zone, half, gesture)   gesture is tap, double_tap or hold
   ("replay", x, y)               nothing bound: hand this tap back to the system
+  ("strip", n)                   the finger is over button n of the strip; -1 = off it
+  ("press", n)                   button n was chosen, by tapping it or lifting over it
+  ("strip_end",)                 the strip was left without choosing
 """
 from collections import namedtuple
 from dataclasses import dataclass
 from math import hypot
 
-from .config import CORNERS, EDGES, GESTURES
+from .config import CORNERS, EDGES, GESTURES, bindings
 
 Contact = namedtuple("Contact", "slot id x y palm")
 
-PENDING, SLIDING, DONE = "pending", "sliding", "done"
+PENDING, SLIDING, CHOOSING, DONE = "pending", "sliding", "choosing", "done"
+STRIP_REST_MS = 180     # a finger resting on the strip this long brings it up
+STRIP_LEAVE = 2.0       # how many strip widths into the pad still count as on it
+STRIP_STICK = 0.12      # how far past a button's border, in buttons, before moving on
+UNBOUND = bindings()
 
 
 def actions(cfg, zone, half):
     """The bindings of an edge half, or of a corner (which has no slide)."""
+    if zone == "strip":
+        return UNBOUND
     if zone in cfg["edges"]:
         e = cfg["edges"][zone]
         return e["second" if half == "second" and e["split"] else "first"]
@@ -43,6 +52,39 @@ def _half(cfg, zone, x, y):
     return "second" if cfg["edges"][zone]["split"] and along >= 0.5 else "first"
 
 
+def _strip_on(cfg, edge):
+    return cfg["strip"]["enabled"] and cfg["strip"]["edge"] == edge
+
+
+def strip_span(cfg, aspect):
+    """Where the strip starts and stops: between the corners or side edges in use."""
+    ends = []
+    for side in ("left", "right"):
+        corner, e = f"{cfg['strip']['edge']}_{side}", cfg["edges"][side]
+        if cfg["corners"][corner]["enabled"] and _active(cfg, corner, "first"):
+            ends.append(cfg["corners"]["size"] / aspect)
+        else:
+            ends.append(e["size"] if e["enabled"] else 0.0)
+    return ends[0], 1 - ends[1]
+
+
+def _strip_depth(cfg, y):
+    """Distance from the pad's rim, in strip widths."""
+    return (y if cfg["strip"]["edge"] == "top" else 1 - y) / cfg["strip"]["size"]
+
+
+def strip_button(cfg, x, y, aspect, current=-1):
+    """The button under a point, favouring the current one at its borders; -1 = none."""
+    if _strip_depth(cfg, y) > STRIP_LEAVE:
+        return -1
+    lo, hi = strip_span(cfg, aspect)
+    count = len(cfg["strip"]["buttons"])
+    at = (x - lo) / (hi - lo) * count
+    if current >= 0 and -STRIP_STICK <= at - current <= 1 + STRIP_STICK:
+        return current
+    return min(max(int(at), 0), count - 1)
+
+
 def zone_at(cfg, x, y, aspect):
     """(zone, half) under a point, or None. `aspect` is pad width / height."""
     size = cfg["corners"]["size"]
@@ -51,10 +93,14 @@ def zone_at(cfg, x, y, aspect):
         dx = x if z.endswith("left") else 1 - x
         if cfg["corners"][z]["enabled"] and dx * aspect <= size and dy <= size and _active(cfg, z, "first"):
             return z, "first"
+    if cfg["strip"]["enabled"] and _strip_depth(cfg, y) <= 1:
+        lo, hi = strip_span(cfg, aspect)
+        if lo <= x <= hi:
+            return "strip", "first"
     best = None
     for z, dist in zip(EDGES, (x, 1 - x, y, 1 - y)):
         e, half = cfg["edges"][z], _half(cfg, z, x, y)
-        if e["enabled"] and dist <= e["size"] and _active(cfg, z, half):
+        if e["enabled"] and not _strip_on(cfg, z) and dist <= e["size"] and _active(cfg, z, half):
             if best is None or dist / e["size"] < best[0]:
                 best = dist / e["size"], z, half
     return best and best[1:]
@@ -65,7 +111,7 @@ def _slide_target(cfg, zone, vertical, x, y):
     for z in ("left", "right") if vertical else ("top", "bottom"):
         if z in zone.split("_"):
             half = _half(cfg, z, x, y)
-            if cfg["edges"][z]["enabled"] and actions(cfg, z, half)["slide"]["type"] != "none":
+            if cfg["edges"][z]["enabled"] and not _strip_on(cfg, z) and actions(cfg, z, half)["slide"]["type"] != "none":
                 return z, half
     return None
 
@@ -84,6 +130,7 @@ class Gesture:
     vertical: bool = True
     scale: float = 1.0
     last: float = 0.0
+    button: int = -1
 
 
 @dataclass
@@ -121,8 +168,7 @@ class Engine:
             elif len(contacts) > 1 or button or is_palm(c):
                 # A scroll, a click or a palm: the system gets the touch back.
                 self.gesture = None
-                if g.phase == SLIDING:
-                    out.append(("end",))
+                out += self._stop(g)
                 self._first_tap_stands(g, cfg, out)
             else:
                 self._move(g, c, cfg, aspect, out)
@@ -141,6 +187,8 @@ class Engine:
                     self._flush(cfg, out)
                 if hit:
                     self.gesture = Gesture(c.slot, c.id, *hit, c.x, c.y, now, second)
+                    if hit[0] == "strip":
+                        self.gesture.button = strip_button(cfg, c.x, c.y, aspect)
         return out
 
     def tick(self, now, cfg):
@@ -152,6 +200,9 @@ class Engine:
         if g and g.phase == PENDING and has(cfg, g.zone, g.half, "hold") and now >= g.start + cfg["feel"]["hold_ms"]:
             g.phase = DONE
             out.append(("tap", g.zone, g.half, "hold"))
+        if g and g.phase == PENDING and g.zone == "strip" and now >= g.start + STRIP_REST_MS:
+            g.phase = CHOOSING
+            out.append(("strip", g.button))
         return out
 
     def deadline(self, cfg):
@@ -159,12 +210,19 @@ class Engine:
         g = self.gesture
         if g and g.phase == PENDING and has(cfg, g.zone, g.half, "hold"):
             due.append(g.start + cfg["feel"]["hold_ms"])
+        if g and g.phase == PENDING and g.zone == "strip":
+            due.append(g.start + STRIP_REST_MS)
         return min(due, default=None)
 
     def reset(self):
         """Forget everything; a running slide is ended."""
         g, self.gesture, self.waiting = self.gesture, None, None
-        return [("end",)] if g and g.phase == SLIDING else []
+        return self._stop(g) if g else []
+
+    @staticmethod
+    def _stop(g):
+        """What closes a gesture that was cut short."""
+        return [("end",)] if g.phase == SLIDING else [("strip_end",)] if g.phase == CHOOSING else []
 
     def _move(self, g, c, cfg, aspect, out):
         if g.phase == PENDING:
@@ -174,6 +232,10 @@ class Engine:
                 return
             self._first_tap_stands(g, cfg, out)
             vertical = abs(dy) >= abs(dx)
+            if not vertical and (g.zone == "strip" or cfg["strip"]["enabled"] and cfg["strip"]["edge"] in g.zone.split("_")):
+                g.phase, g.button = CHOOSING, strip_button(cfg, c.x, c.y, aspect, g.button)
+                out.append(("strip", g.button))
+                return
             target = _slide_target(cfg, g.zone, vertical, g.x, g.y)
             if target is None:
                 self.gesture = None      # ordinary pointer movement
@@ -182,6 +244,11 @@ class Engine:
             g.phase, g.vertical, g.x, g.y = SLIDING, vertical, c.x, c.y
             g.scale = s["sensitivity"] / cfg["feel"]["travel"] * (-1 if s["reverse"] else 1)
             out.append(("begin", *target))
+        elif g.phase == CHOOSING:
+            button = strip_button(cfg, c.x, c.y, aspect, g.button)
+            if button != g.button:
+                g.button = button
+                out.append(("strip", button))
         elif g.phase == SLIDING:
             offset = (g.y - c.y if g.vertical else c.x - g.x) * g.scale
             if offset != g.last:
@@ -191,6 +258,8 @@ class Engine:
     def _lift(self, g, now, cfg, out):
         if g.phase == SLIDING:
             out.append(("end",))
+        elif g.phase == CHOOSING or g.zone == "strip":
+            out.append(("press", g.button) if g.button >= 0 else ("strip_end",))
         elif g.phase == PENDING:
             if now - g.start > cfg["feel"]["tap_ms"]:
                 self._first_tap_stands(g, cfg, out)

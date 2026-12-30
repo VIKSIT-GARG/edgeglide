@@ -8,7 +8,7 @@ brightness, media, workspaces and more, without moving the pointer.
 | Field | Value |
 | --- | --- |
 | ID | `viksit-garg/edgeglide` |
-| Entries | Bar widget: `bar`; panel: `panel`; shortcut: `tile`; service: `link` |
+| Entries | Bar widget: `bar`; panel: `panel`; shortcut: `tile`; service: `link`; layer: `strip` |
 
 ## Requirements
 
@@ -47,6 +47,16 @@ the `tile` shortcut from the control center settings.
 | Bottom edge, swipe left or right | Next or previous track |
 | Top right corner, double tap | Mute |
 | Hold Shift+Alt while sliding | Finer steps |
+
+### Button strip
+
+Turn on **Buttons** in the panel to put a row of 2 to 8 buttons of your own on the top or bottom
+edge. Slide along the edge and the row appears on screen with the button under your finger lit;
+lift to use it, or slide off the edge to cancel. Tapping a button's place works without the
+preview. Each button has an action, a name and an icon, and a command can open any app.
+
+The strip takes the place of that edge's own actions, which return when you turn it off. Corners
+in use keep their place and the strip fits between them. It is off until you turn it on.
 
 If the touchpad ever misbehaves, this gives it straight back:
 

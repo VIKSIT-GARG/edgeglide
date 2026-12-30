@@ -101,6 +101,8 @@ class Osd:
 
 
 osd = Osd()
+strip_view = Osd()                     # the button strip, drawn by the plugin
+STRIP_VIEW = ("plugin", "viksit-garg/edgeglide:link", "all")
 
 
 # --- levels ----------------------------------------------------------------
@@ -342,6 +344,27 @@ class Runner(threading.Thread):
             return None
         return self.do(t["type"], t["value"])
 
+    # The button strip. Every message says all there is to show, so any may be skipped.
+    def _strip(self, n):
+        strip_view.show(*STRIP_VIEW, "strip-show", str(n + 1))
+
+    def _strip_end(self):
+        strip_view.show(*STRIP_VIEW, "strip-hide")
+
+    def _press(self, n):
+        buttons = self.cfg["strip"]["buttons"]
+        b = buttons[n] if n < len(buttons) else config.button()
+        if b["type"] == "none" or not self._allowed(b["type"]):
+            return self._strip_end()
+        self.where = self.cfg["strip"]["edge"], "first"
+        if b["type"] == "screenshot" or re.search(r"screenshot|\bgrim\b", b["value"]):
+            self._strip_end()
+            time.sleep(0.25)           # so that the strip is not in the picture
+        else:
+            strip_view.show(*STRIP_VIEW, "strip-run", str(n + 1))
+        done = self.do(b["type"], b["value"])
+        return b["label"] or done
+
     def do(self, kind, value=""):
         if kind == "keys":
             self._chord(value)
@@ -376,4 +399,7 @@ class Runner(threading.Thread):
 def needs_injector(cfg):
     slides = [cfg["edges"][n][h]["slide"]["type"] for n in config.EDGES for h in ("first", "second")]
     groups = [cfg["edges"][n][h] for n in config.EDGES for h in ("first", "second")] + [cfg["corners"][n] for n in config.CORNERS]
-    return bool({"scroll", "zoom", "keys"} & set(slides)) or any(g[t]["type"] == "keys" for g in groups for t in config.GESTURES)
+    taps = [g[t]["type"] for g in groups for t in config.GESTURES]
+    if cfg["strip"]["enabled"]:
+        taps += [b["type"] for b in cfg["strip"]["buttons"]]
+    return bool({"scroll", "zoom", "keys"} & set(slides)) or "keys" in taps
